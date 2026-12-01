@@ -1,13 +1,13 @@
 {
-  "installer_name": "St. Joseph Result Checker Manager v1.0.0",
-  "version": "1.0.0",
+  "installer_name": "St. Joseph Result Checker Manager v1.1.0",
+  "version": "1.1.0",
   "notes": "GitHub-only installer source. Changing version alone triggers the mandatory update.",
   "builds": {
     "x64": {
-      "url": "https://github.com/davidprinceakpotewere-ship-it/prince/releases/latest/download/StJosephResultChecker_Installer.zip"
+      "url": "https://github.com/davidprinceakpotewere-ship-it/prince/releases/latest/download/StJosephResultChecker_Installer.exe"
     },
     "x86": {
-      "url": "https://github.com/davidprinceakpotewere-ship-it/prince/releases/latest/download/StJosephResultChecker_Installer_x86.zip"
+      "url": "https://github.com/davidprinceakpotewere-ship-it/prince/releases/latest/download/StJosephResultChecker_Installer_x86.exe"
     }
   }
 }
