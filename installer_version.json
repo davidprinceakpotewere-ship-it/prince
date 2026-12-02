@@ -1,6 +1,6 @@
 {
-  "installer_name": "St. Joseph Result Checker Manager v1.6.0",
-  "version": "1.6.0",
+  "installer_name": "St. Joseph Result Checker Manager v1.7.0",
+  "version": "1.7.0",
   "notes": "GitHub-only installer source. Changing version alone triggers the mandatory update.",
   "builds": {
     "x64": {
