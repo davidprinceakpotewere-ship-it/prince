@@ -1,5 +1,15 @@
-plugins {
-    id "com.android.application" version "8.5.2" apply false
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.5.2'
+    }
 }
-
+allprojects {
+    repositories { google(); mavenCentral() }
+    configurations.all {
+        resolutionStrategy.force 'org.jetbrains.kotlin:kotlin-stdlib:1.8.22',
+                                'org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.22',
+                                'org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22'
+    }
+}
 task clean(type: Delete) { delete rootProject.buildDir }
