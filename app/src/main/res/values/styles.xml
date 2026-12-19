@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="AppTheme" parent="Theme.AppCompat.Light.NoActionBar">
-        <item name="colorPrimary">#1B2A4A</item>
-        <item name="colorAccent">#D9B26A</item>
+        <item name="colorPrimary">#111827</item>
+        <item name="colorAccent">#2563EB</item>
     </style>
 </resources>
