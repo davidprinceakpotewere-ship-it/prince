@@ -1,11 +1,10 @@
 package com.stjoseph.phone;
 
+import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.DownloadManager;
-import android.content.BroadcastReceiver;
 import android.content.Context;
-import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.AsyncTask;
@@ -18,6 +17,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -30,7 +30,6 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -39,20 +38,26 @@ import java.util.zip.ZipInputStream;
 
 public class MainActivity extends Activity {
     static { System.loadLibrary("native-lib"); System.loadLibrary("node"); }
-
     public native int startNodeWithArguments(String[] arguments);
 
-    private static final String REPO = "davidprinceakpotewere-ship-it/prince";
-    private static final String VERSION_API =
-            "https://api.github.com/repos/" + REPO + "/contents/version.json?ref=main";
-    private static final String LOCAL_VERSION = "1.3.0";
+    private static class CheckResult {
+        boolean online;
+        String error = "";
+        String appVersion = "";
+        String siteVersion = "";
+        String apkUrl = "";
+        String siteUrl = "";
+    }
 
     private WebView web;
-    private TextView status;
-    private Button btnRun, btnUpdate;
+    private TextView tvGateTitle, tvGateDetail, tvLocal, tvOnline, tvStatus;
+    private Button btnRetry, btnOffline, btnUpdate, btnRun, btnKeys, btnSiteUpdate, btnFolder;
+    private View gatePanel, mainPanel;
     private File projectDir;
     private boolean nodeStarted = false;
-    private BroadcastReceiver downloadReceiver;
+    private boolean offlineMode = false;
+    private String pendingSiteUrl = "";
+    private File apkFile;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -60,10 +65,20 @@ public class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
 
         web = findViewById(R.id.web);
-        status = findViewById(R.id.status);
-        btnRun = findViewById(R.id.btnRun);
+        tvGateTitle = findViewById(R.id.tvGateTitle);
+        tvGateDetail = findViewById(R.id.tvGateDetail);
+        tvLocal = findViewById(R.id.tvLocal);
+        tvOnline = findViewById(R.id.tvOnline);
+        tvStatus = findViewById(R.id.tvStatus);
+        btnRetry = findViewById(R.id.btnRetry);
+        btnOffline = findViewById(R.id.btnOffline);
         btnUpdate = findViewById(R.id.btnUpdate);
-        btnUpdate.setVisibility(View.GONE);
+        btnRun = findViewById(R.id.btnRun);
+        btnKeys = findViewById(R.id.btnKeys);
+        btnSiteUpdate = findViewById(R.id.btnSiteUpdate);
+        btnFolder = findViewById(R.id.btnFolder);
+        gatePanel = findViewById(R.id.gatePanel);
+        mainPanel = findViewById(R.id.mainPanel);
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -78,23 +93,134 @@ public class MainActivity extends Activity {
 
         btnRun.setOnClickListener(v -> {
             startNode();
-            status.setText("Starting the website... tap again in a few seconds if it is not ready.");
+            tvStatus.setText("Starting the website... tap again in a few seconds if it is not ready.");
             web.postDelayed(() -> web.loadUrl("http://127.0.0.1:5000/"), 3500);
         });
+        btnKeys.setOnClickListener(v -> showKeys());
+        btnFolder.setOnClickListener(v -> showFileExplorer(projectDir));
+        btnRetry.setOnClickListener(v -> runStartupCheck());
+        btnOffline.setOnClickListener(v -> enterApp(true));
         btnUpdate.setOnClickListener(v -> installApk());
+        btnSiteUpdate.setOnClickListener(v -> {
+            if (!pendingSiteUrl.isEmpty()) new DownloadSite(pendingSiteUrl, tvSiteVersion()).execute();
+        });
 
-        new CheckUpdates().execute();
+        if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this,
+                    new String[]{Manifest.permission.POST_NOTIFICATIONS}, 44);
+        }
+        UpdateUtil.scheduleBackgroundCheck(this);
+        runStartupCheck();
     }
+
+    private void runStartupCheck() {
+        gatePanel.setVisibility(View.VISIBLE);
+        mainPanel.setVisibility(View.GONE);
+        btnRetry.setVisibility(View.GONE);
+        btnOffline.setVisibility(View.GONE);
+        btnUpdate.setVisibility(View.GONE);
+        tvGateTitle.setText("St. Joseph Result Checker");
+        tvGateDetail.setText("Checking internet connection, then for updates. This uses almost no data.");
+        tvLocal.setText("");
+        tvOnline.setText("");
+        new StartupCheck().execute();
+    }
+
+    private class StartupCheck extends AsyncTask<Void, Void, CheckResult> {
+        @Override protected CheckResult doInBackground(Void... v) {
+            CheckResult r = new CheckResult();
+            try {
+                if (!UpdateUtil.hasInternet()) { r.error = "No internet connection."; return r; }
+                r.online = true;
+                JSONObject app = UpdateUtil.fetchJson(UpdateUtil.INSTALLER_API);
+                if (app == null) { r.error = "Could not reach the update page."; return r; }
+                r.appVersion = app.optString("version", "");
+                JSONObject and = app.optJSONObject("android");
+                if (and != null) r.apkUrl = and.optString("apk_url", "");
+
+                JSONObject site = UpdateUtil.fetchJson(UpdateUtil.WEBSITE_API);
+                if (site != null) {
+                    r.siteVersion = site.optString("version", "");
+                    r.siteUrl = site.optString("download_url", "");
+                }
+            } catch (Exception e) {
+                r.error = e.getMessage() == null ? "Update check failed." : e.getMessage();
+            }
+            return r;
+        }
+
+        @Override protected void onPostExecute(CheckResult r) {
+            String local = UpdateUtil.localVersion(MainActivity.this);
+            if (!r.online || !r.error.isEmpty()) {
+                tvGateTitle.setText("Internet connection required");
+                tvGateDetail.setText("No internet connection was found. You can retry, or continue offline. "
+                        + "In offline mode only the local website can be started - updates are disabled.");
+                tvLocal.setText("On this computer: v" + local);
+                tvOnline.setText("On the website: not checked");
+                btnRetry.setVisibility(View.VISIBLE);
+                btnOffline.setVisibility(View.VISIBLE);
+                return;
+            }
+            tvLocal.setText("On this computer: v" + local);
+            tvOnline.setText("On the website: v" + (r.appVersion.isEmpty() ? "?" : r.appVersion));
+            if (!r.appVersion.isEmpty() && UpdateUtil.newer(r.appVersion, local)) {
+                tvGateTitle.setText("Update required");
+                tvGateDetail.setText("A newer build is published. You must update before you can continue.");
+                btnUpdate.setText("Install update v" + r.appVersion);
+                btnUpdate.setVisibility(View.VISIBLE);
+                if (!r.apkUrl.isEmpty()) new DownloadApk(r.apkUrl).execute();
+                return;
+            }
+            if (!r.appVersion.isEmpty() && UpdateUtil.newer(local, r.appVersion)) {
+                tvGateDetail.setText("The online build is older than the installed one. "
+                        + "The installed build will be kept.");
+                web.postDelayed(() -> enterApp(false), 1200);
+                return;
+            }
+            String siteLocal = readLocalSiteVersion();
+            if (!r.siteVersion.isEmpty() && UpdateUtil.newer(r.siteVersion, siteLocal)) {
+                pendingSiteUrl = r.siteUrl;
+                tvGateDetail.setText("Website update v" + r.siteVersion + " is available. "
+                        + "You can update it from the dashboard; the app itself is current.");
+                web.postDelayed(() -> {
+                    enterApp(false);
+                    if (!pendingSiteUrl.isEmpty()) btnSiteUpdate.setVisibility(View.VISIBLE);
+                }, 900);
+                return;
+            }
+            if (!r.siteVersion.isEmpty() && UpdateUtil.newer(siteLocal, r.siteVersion)) {
+                tvGateDetail.setText("The published website is older than the installed one. "
+                        + "The installed website will be kept.");
+            } else {
+                tvGateDetail.setText("Everything is up to date.");
+            }
+            web.postDelayed(() -> enterApp(false), 900);
+        }
+    }
+
+    private void enterApp(boolean offline) {
+        offlineMode = offline;
+        gatePanel.setVisibility(View.GONE);
+        mainPanel.setVisibility(View.VISIBLE);
+        btnUpdate.setVisibility(offline ? View.GONE : btnUpdate.getVisibility());
+        btnSiteUpdate.setVisibility(offline ? View.GONE : btnSiteUpdate.getVisibility());
+        btnRun.setEnabled(true);
+        btnKeys.setEnabled(true);
+        tvStatus.setText(offline
+                ? "Offline mode - only the local website can be started. Updates are unavailable."
+                : "Ready. Tap START WEBSITE to run the local site.");
+    }
+
+    private String tvSiteVersion() { return "v" + readLocalSiteVersion(); }
 
     private void copyAssetsIfNeeded() {
         File marker = new File(projectDir, "server.js");
         if (marker.exists()) return;
         projectDir.mkdirs();
-        try {
-            copyAssetFolder("", projectDir);
-        } catch (Exception e) {
-            status.setText("Could not prepare website files: " + e.getMessage());
-        }
+        try { copyAssetFolder("", projectDir); }
+        catch (Exception e) { tvStatus.setText("Could not prepare website files: " + e.getMessage()); }
     }
 
     private void copyAssetFolder(String path, File dest) throws Exception {
@@ -102,10 +228,9 @@ public class MainActivity extends Activity {
         if (items == null) {
             if (!dest.exists()) {
                 try (InputStream in = getAssets().open(path);
-                     OutputStream out = new FileOutputStream(dest)) {
-                    byte[] buf = new byte[8192];
-                    int n;
-                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                     FileOutputStream out = new FileOutputStream(dest)) {
+                    byte[] b = new byte[8192]; int n;
+                    while ((n = in.read(b)) > 0) out.write(b, 0, n);
                 }
             }
             return;
@@ -123,97 +248,107 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 startNodeWithArguments(new String[]{
-                        "node",
-                        new File(projectDir, "server.js").getAbsolutePath()
-                });
+                        "node", new File(projectDir, "server.js").getAbsolutePath()});
             } catch (Throwable t) {
-                runOnUiThread(() -> status.setText("Server error: " + t.getMessage()));
+                runOnUiThread(() -> tvStatus.setText("Server error: " + t.getMessage()));
             }
         }, "sj-node").start();
     }
 
-    private class CheckUpdates extends AsyncTask<Void, Void, JSONObject> {
-        @Override protected JSONObject doInBackground(Void... v) {
-            HttpURLConnection c = null;
-            try {
-                URL u = new URL(VERSION_API);
-                c = (HttpURLConnection) u.openConnection();
-                c.setRequestProperty("User-Agent", "StJosephAndroid/1.3.0");
-                c.setRequestProperty("Accept", "application/vnd.github+json");
-                c.setConnectTimeout(20000);
-                c.setReadTimeout(20000);
-                int code = c.getResponseCode();
-                if (code != 200) return null;
-                String body = new String(readAll(c.getInputStream()), StandardCharsets.UTF_8);
-                JSONObject wrapper = new JSONObject(body);
-                String b64 = wrapper.getString("content").replaceAll("\\s", "");
-                byte[] raw = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
-                return new JSONObject(new String(raw, StandardCharsets.UTF_8));
-            } catch (Exception e) {
-                return null;
-            } finally { if (c != null) c.disconnect(); }
+    /** In-app file browser for the downloaded website folder (Windows-style). */
+    private void showFileExplorer(final File dir) {
+        File[] kids = dir.listFiles();
+        java.util.List<String> names = new java.util.ArrayList<>();
+        if (dir.getParentFile() != null) names.add("..");
+        if (kids != null) {
+            java.util.Arrays.sort(kids, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+            for (File f : kids) names.add(f.isDirectory() ? f.getName() + "/" : f.getName());
         }
+        final String[] items = names.toArray(new String[0]);
+        new AlertDialog.Builder(this)
+                .setTitle("Website folder: " + dir.getAbsolutePath())
+                .setItems(items, (dialog, which) -> {
+                    String picked = items[which];
+                    if (picked.equals("..")) {
+                        showFileExplorer(dir.getParentFile());
+                    } else {
+                        File f = new File(dir, picked.endsWith("/")
+                                ? picked.substring(0, picked.length() - 1) : picked);
+                        if (f.isDirectory()) showFileExplorer(f);
+                        else showTextFile(f);
+                    }
+                })
+                .setPositiveButton("Close", null)
+                .show();
+    }
 
-        @Override protected void onPostExecute(JSONObject data) {
-            if (data == null) {
-                status.setText("Ready. Could not check online updates — you can still run the website.");
-                return;
-            }
-            String remoteApk = "";
-            try {
-                JSONObject and = data.getJSONObject("android");
-                remoteApk = and.optString("apk_version", "");
-                String siteVer = data.optString("version", "");
-                if (!siteVer.isEmpty() && !siteVer.equals(readLocalSiteVersion())) {
-                    status.setText("Website update v" + siteVer + " available. Tap Run Website to refresh.");
-                    new DownloadSite(data.optString("download_url", ""), siteVer).execute();
-                } else {
-                    status.setText("Ready. Website is up to date (v" + (siteVer.isEmpty() ? LOCAL_VERSION : siteVer) + ").");
-                }
-                if (!remoteApk.isEmpty() && newer(remoteApk, LOCAL_VERSION)) {
-                    btnUpdate.setText("Install update v" + remoteApk);
-                    btnUpdate.setVisibility(View.VISIBLE);
-                    new DownloadApk(and.optString("apk_url", "")).execute();
-                }
-            } catch (Exception e) {
-                status.setText("Ready. Update check could not be read: " + e.getMessage());
-            }
+    private void showTextFile(File f) {
+        try {
+            byte[] all = UpdateUtil.readAll(new java.io.FileInputStream(f));
+            int max = Math.min(all.length, 200 * 1024);
+            String text = new String(all, 0, max, StandardCharsets.UTF_8);
+            if (all.length > max) text += "\n\n... (file truncated) ...";
+            ScrollView sv = new ScrollView(this);
+            TextView tv = new TextView(this);
+            tv.setTextColor(0xFF111827);
+            tv.setTextSize(12);
+            tv.setText(text);
+            sv.addView(tv);
+            new AlertDialog.Builder(this).setTitle(f.getName()).setView(sv)
+                    .setPositiveButton("Close", null).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Could not open file: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
-    private boolean newer(String remote, String local) {
-        try {
-            String[] a = remote.replace("v", "").split("\\.");
-            String[] b = local.replace("v", "").split("\\.");
-            for (int i = 0; i < Math.max(a.length, b.length); i++) {
-                int x = i < a.length ? Integer.parseInt(a[i].trim()) : 0;
-                int y = i < b.length ? Integer.parseInt(b[i].trim()) : 0;
-                if (x != y) return x > y;
+    /** Android equivalent of the Windows "Show All Login Keys" window. */
+    private void showKeys() {
+        StringBuilder sb = new StringBuilder();
+        String[] names = {"admin-key.txt", "test-key.txt", "teacher-keys.txt"};
+        for (String name : names) {
+            sb.append("=== ").append(name).append(" ===\n");
+            try {
+                File f = new File(projectDir, "data/" + name);
+                if (f.exists()) {
+                    sb.append(new String(UpdateUtil.readAll(new java.io.FileInputStream(f)),
+                            StandardCharsets.UTF_8)).append("\n");
+                } else {
+                    sb.append("(not found)\n");
+                }
+            } catch (Exception e) {
+                sb.append("(unreadable)\n");
             }
-        } catch (Exception ignored) {}
-        return !remote.equals(local);
+        }
+        ScrollView sv = new ScrollView(this);
+        TextView tv = new TextView(this);
+        tv.setTextColor(0xFF111827);
+        tv.setTextSize(13);
+        tv.setText(sb.toString());
+        sv.addView(tv);
+        new AlertDialog.Builder(this)
+                .setTitle("All login keys")
+                .setView(sv)
+                .setPositiveButton("Close", null)
+                .show();
     }
 
     private String readLocalSiteVersion() {
         try {
-            File f = new File(projectDir, "install_version.txt");
-            if (f.exists()) return new String(readAll(new java.io.FileInputStream(f)), StandardCharsets.UTF_8).trim();
+            File f = new File(projectDir, "install_version.json");
+            if (f.exists()) {
+                JSONObject o = new JSONObject(new String(UpdateUtil.readAll(
+                        new java.io.FileInputStream(f)), StandardCharsets.UTF_8));
+                return o.optString("version", UpdateUtil.localVersion(this));
+            }
         } catch (Exception ignored) {}
-        return LOCAL_VERSION;
-    }
-
-    private byte[] readAll(InputStream in) throws Exception {
-        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-        byte[] b = new byte[8192]; int n;
-        while ((n = in.read(b)) > 0) out.write(b, 0, n);
-        in.close();
-        return out.toByteArray();
+        return UpdateUtil.localVersion(this);
     }
 
     private File downloadTo(String url, String name) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        c.setRequestProperty("User-Agent", "StJosephAndroid/1.3.0");
-        c.setConnectTimeout(30000); c.setReadTimeout(60000);
+        c.setRequestProperty("User-Agent", "StJosephAndroid/1.6.0");
+        c.setConnectTimeout(30000);
+        c.setReadTimeout(60000);
         File out = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), name);
         try (InputStream in = c.getInputStream(); FileOutputStream f = new FileOutputStream(out)) {
             byte[] b = new byte[16384]; int n;
@@ -223,10 +358,26 @@ public class MainActivity extends Activity {
         return out;
     }
 
+    private class DownloadApk extends AsyncTask<String, Void, String> {
+        private final String url;
+        DownloadApk(String url) { this.url = url; }
+        @Override protected String doInBackground(String... v) {
+            if (url == null || url.isEmpty()) return "No APK URL";
+            try { apkFile = downloadTo(url, "StJosephResultChecker.apk"); return "ok"; }
+            catch (Exception e) { return e.getMessage(); }
+        }
+        @Override protected void onPostExecute(String r) {
+            if (r.equals("ok")) {
+                btnUpdate.setEnabled(true);
+                tvGateDetail.setText("Update downloaded. Tap Install update to finish.");
+            }
+        }
+    }
+
     private class DownloadSite extends AsyncTask<String, Void, String> {
         private final String url;
-        private final String siteVersion;
-        DownloadSite(String url, String siteVersion) { this.url = url; this.siteVersion = siteVersion; }
+        private final String version;
+        DownloadSite(String url, String version) { this.url = url; this.version = version; }
         @Override protected String doInBackground(String... v) {
             if (url == null || url.isEmpty()) return "No download URL";
             try {
@@ -240,27 +391,42 @@ public class MainActivity extends Activity {
                         if (e.isDirectory()) continue;
                         File f = new File(tmp, e.getName());
                         f.getParentFile().mkdirs();
-                        try (FileOutputStream fout = new FileOutputStream(f)) {
+                        try (FileOutputStream out = new FileOutputStream(f)) {
                             byte[] b = new byte[8192]; int n;
-                            while ((n = zis.read(b)) > 0) fout.write(b, 0, n);
+                            while ((n = zis.read(b)) > 0) out.write(b, 0, n);
                         }
                     }
                 }
-                // The zip may contain one top-level folder; flatten it if so.
                 File[] kids = tmp.listFiles();
                 File src = tmp;
                 if (kids != null && kids.length == 1 && kids[0].isDirectory()) src = kids[0];
+                // Preserve local student data, as the Windows version does.
+                File data = new File(projectDir, "data");
+                File saved = new File(getFilesDir(), "sj-data-backup");
+                if (data.exists()) {
+                    if (saved.exists()) deleteRecursive(saved);
+                    copyFolder(data, saved);
+                }
                 deleteRecursive(projectDir);
                 projectDir.mkdirs();
                 copyFolder(src, projectDir);
-                try (FileOutputStream f = new FileOutputStream(new File(projectDir, "install_version.txt"))) {
-                    f.write(siteVersion.getBytes(StandardCharsets.UTF_8));
+                if (saved.exists()) {
+                    copyFolder(saved, new File(projectDir, "data"));
+                    deleteRecursive(saved);
+                }
+                JSONObject meta = new JSONObject();
+                meta.put("version", version.replace("v", ""));
+                try (FileOutputStream f = new FileOutputStream(new File(projectDir, "install_version.json"))) {
+                    f.write(meta.toString().getBytes(StandardCharsets.UTF_8));
                 }
                 return "ok";
             } catch (Exception e) { return e.getMessage(); }
         }
         @Override protected void onPostExecute(String r) {
-            status.setText(r.equals("ok") ? "Website updated. Tap Run Website." : "Website update failed: " + r);
+            btnSiteUpdate.setVisibility(View.GONE);
+            tvStatus.setText(r.equals("ok")
+                    ? "Website updated. Tap START WEBSITE."
+                    : "Website update failed: " + r);
         }
     }
 
@@ -271,7 +437,8 @@ public class MainActivity extends Activity {
             File d = new File(dst, f.getName());
             if (f.isDirectory()) { d.mkdirs(); copyFolder(f, d); }
             else {
-                try (InputStream in = new java.io.FileInputStream(f); FileOutputStream out = new FileOutputStream(d)) {
+                try (InputStream in = new java.io.FileInputStream(f);
+                     FileOutputStream out = new FileOutputStream(d)) {
                     byte[] b = new byte[8192]; int n;
                     while ((n = in.read(b)) > 0) out.write(b, 0, n);
                 }
@@ -283,20 +450,6 @@ public class MainActivity extends Activity {
         File[] kids = f.listFiles();
         if (kids != null) for (File k : kids) deleteRecursive(k);
         f.delete();
-    }
-
-    private File apkFile;
-    private class DownloadApk extends AsyncTask<String, Void, String> {
-        private final String url;
-        DownloadApk(String url) { this.url = url; }
-        @Override protected String doInBackground(String... v) {
-            if (url == null || url.isEmpty()) return "No APK URL";
-            try { apkFile = downloadTo(url, "StJosephResultChecker.apk"); return "ok"; }
-            catch (Exception e) { return e.getMessage(); }
-        }
-        @Override protected void onPostExecute(String r) {
-            if (!r.equals("ok")) status.setText("APK download failed: " + r);
-        }
     }
 
     private void installApk() {
@@ -319,6 +472,7 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+        if (mainPanel.getVisibility() == View.VISIBLE && web.canGoBack()) web.goBack();
+        else super.onBackPressed();
     }
 }
