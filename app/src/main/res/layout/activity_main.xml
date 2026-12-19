@@ -1,21 +1,91 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:orientation="vertical" android:layout_width="match_parent"
-    android:layout_height="match_parent" android:background="#F5F4F0">
+    android:layout_height="match_parent" android:background="#F7F7F8">
 
-    <TextView android:id="@+id/status"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:padding="14dp" android:textSize="14sp" android:textColor="#333333"
-        android:text="Checking for updates..." />
+    <!-- Startup gate -->
+    <LinearLayout android:id="@+id/gatePanel"
+        android:orientation="vertical" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:background="#FFFFFF"
+        android:padding="24dp" android:gravity="center_vertical">
 
-    <Button android:id="@+id/btnRun" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:layout_margin="8dp"
-        android:text="Run website" />
+        <TextView android:layout_width="40dp" android:layout_height="40dp"
+            android:background="#111827" android:text="SJ" android:textColor="#FFFFFF"
+            android:gravity="center" android:textSize="15sp" android:textStyle="bold" />
 
-    <Button android:id="@+id/btnUpdate" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:layout_margin="8dp"
-        android:text="Install update" android:visibility="gone" />
+        <TextView android:id="@+id/tvGateTitle" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="20dp"
+            android:text="St. Joseph Result Checker" android:textColor="#111827"
+            android:textSize="20sp" android:textStyle="bold" />
 
-    <WebView android:id="@+id/web" android:layout_width="match_parent"
-        android:layout_height="0dp" android:layout_weight="1" />
+        <TextView android:layout_width="match_parent" android:layout_height="1dp"
+            android:background="#E5E7EB" android:layout_marginTop="16dp"
+            android:layout_marginBottom="16dp" />
+
+        <TextView android:id="@+id/tvGateDetail" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="Checking for updates..."
+            android:textColor="#6B7280" android:textSize="14sp" android:lineSpacingExtra="4dp" />
+
+        <TextView android:id="@+id/tvLocal" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="18dp"
+            android:textColor="#111827" android:textSize="13sp" />
+
+        <TextView android:id="@+id/tvOnline" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="6dp"
+            android:textColor="#111827" android:textSize="13sp" />
+
+        <Button android:id="@+id/btnRetry" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="24dp"
+            android:background="#FFFFFF" android:textColor="#111827" android:text="Retry" />
+
+        <Button android:id="@+id/btnOffline" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="8dp"
+            android:background="#FFFFFF" android:textColor="#111827"
+            android:text="Continue offline" />
+
+        <Button android:id="@+id/btnUpdate" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="8dp"
+            android:background="#111827" android:textColor="#FFFFFF"
+            android:text="Install update" android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- Dashboard -->
+    <LinearLayout android:id="@+id/mainPanel"
+        android:orientation="vertical" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:background="#F7F7F8"
+        android:visibility="gone">
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:background="#FFFFFF" android:padding="16dp"
+            android:text="ST. JOSEPH  /  RESULT CHECKER" android:textColor="#111827"
+            android:textSize="15sp" android:textStyle="bold" />
+
+        <TextView android:id="@+id/tvStatus" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:background="#FFFFFF"
+            android:padding="14dp" android:text="Ready." android:textColor="#6B7280"
+            android:textSize="13sp" />
+
+        <Button android:id="@+id/btnRun" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_margin="8dp"
+            android:background="#111827" android:textColor="#FFFFFF"
+            android:text="START WEBSITE" />
+
+        <Button android:id="@+id/btnKeys" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_margin="8dp"
+            android:background="#FFFFFF" android:textColor="#111827"
+            android:text="SHOW ALL LOGIN KEYS" />
+
+        <Button android:id="@+id/btnSiteUpdate" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_margin="8dp"
+            android:background="#FFFFFF" android:textColor="#111827"
+            android:text="UPDATE WEBSITE" android:visibility="gone" />
+
+        <Button android:id="@+id/btnFolder" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_margin="8dp"
+            android:background="#FFFFFF" android:textColor="#111827"
+            android:text="OPEN WEBSITE FOLDER" />
+
+        <WebView android:id="@+id/web" android:layout_width="match_parent"
+            android:layout_height="0dp" android:layout_weight="1" />
+    </LinearLayout>
 </LinearLayout>
