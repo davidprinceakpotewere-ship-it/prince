@@ -38,12 +38,11 @@ jobs:
           curl -L --fail --retry 3 -o node-mobile.zip https://github.com/JaneaSystems/nodejs-mobile/releases/download/nodejs-mobile-v0.3.3/nodejs-mobile-v0.3.3-android.zip
           unzip -q node-mobile.zip -d node-mobile
           mkdir -p app/libnode/bin app/libnode/include/node
-          for pair in "arm64-v8a:arm64" "armeabi-v7a:arm" "x86_64:x64" "x86:x86"; do
-            abi=${pair%%:*}; alias=${pair##*:}
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
             mkdir -p app/libnode/bin/$abi
-            so=$(find node-mobile -name libnode.so | grep -i "$alias" | head -1)
-            if [ -z "$so" ]; then so=$(find node-mobile -name libnode.so | head -1); fi
-            [ -n "$so" ] && cp "$so" app/libnode/bin/$abi/libnode.so
+            so=$(find node-mobile -type f -path "*/bin/$abi/libnode.so" | head -1)
+            if [ -z "$so" ]; then echo "Missing libnode.so for $abi"; exit 1; fi
+            cp "$so" app/libnode/bin/$abi/libnode.so
           done
           hdr=$(find node-mobile -type d -name node | head -1)
           [ -n "$hdr" ] && cp -r "$hdr"/. app/libnode/include/node/ || true
